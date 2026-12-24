@@ -1,0 +1,10 @@
+// Signing settings shared by every target.
+//
+// To run on your own device, copy Local.xcconfig.example to Local.xcconfig
+// and fill in your team ID. Local.xcconfig is ignored by git.
+
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
+BUNDLE_ID_PREFIX = app.siftphotos
+
+#include? "Local.xcconfig"

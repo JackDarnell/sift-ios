@@ -6,3 +6,4 @@ xcuserdata/
 *.xcuserstate
 .swiftpm/
 Scripts/seed-output/
+Config/Local.xcconfig

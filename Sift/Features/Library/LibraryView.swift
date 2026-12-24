@@ -7,11 +7,12 @@ struct LibraryView: View {
     @Environment(DuplicateFinder.self) private var duplicates
 
     @State private var showingReview = false
-    @State private var randomSeed = UInt64.random(in: 0...UInt64.max)
+    @State private var randomList = SwipeList(id: "random", title: "Random", assetIDs: [])
+    @State private var recentsList = SwipeList(id: "recents", title: "Recents", assetIDs: [])
 
     var body: some View {
-        let months = LibraryGrouping.months(library.assets)
-        let onThisDay = LibraryGrouping.onThisDay(library.assets)
+        let months = library.months
+        let onThisDay = library.onThisDay
 
         List {
             if !library.hasLoaded {
@@ -20,6 +21,15 @@ struct LibraryView: View {
                 ContentUnavailableView("No Photos Yet", systemImage: "photo.on.rectangle",
                                        description: Text("Photos and videos you take will appear here, ready to sort."))
             } else {
+                if !store.isPersistent {
+                    Section {
+                        Label("Sift could not open its saved progress. You can keep sorting, but swipes from this session will not be remembered.",
+                              systemImage: "exclamationmark.triangle")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 if !onThisDay.isEmpty {
                     Section { OnThisDayRow(groups: onThisDay) }
                 }
@@ -40,9 +50,7 @@ struct LibraryView: View {
                 }
 
                 Section("Start With") {
-                    listLink(title: "Recents", systemImage: "clock", tint: .blue,
-                             list: SwipeList(id: "recents", title: "Recents",
-                                             assetIDs: LibraryGrouping.recents(library.assets)))
+                    listLink(title: "Recents", systemImage: "clock", tint: .blue, list: recentsList)
                     listLink(title: "Random", systemImage: "shuffle", tint: .purple, list: randomList)
                     NavigationLink {
                         DuplicatesView()
@@ -78,13 +86,16 @@ struct LibraryView: View {
         }
         .navigationTitle("Sift")
         .sheet(isPresented: $showingReview) { ReviewView() }
-        .onAppear { randomSeed = .random(in: 0...UInt64.max) }
+        .onAppear { refreshLists() }
+        .onChange(of: library.assets) { refreshLists() }
     }
 
-    private var randomList: SwipeList {
-        var generator = SeededGenerator(seed: randomSeed)
+    /// Recents and Random are rebuilt when the screen appears or the library changes, not on every redraw.
+    private func refreshLists() {
+        recentsList.assetIDs = LibraryGrouping.recents(library.assets)
+        var generator = SystemRandomNumberGenerator()
         let ids = LibraryGrouping.random(library.assets, excluding: store.decidedIDs, using: &generator)
-        return SwipeList(id: "random-\(randomSeed)", title: "Random", assetIDs: ids)
+        randomList = SwipeList(id: "random-\(UUID().uuidString)", title: "Random", assetIDs: ids)
     }
 
     private func years(_ months: [MonthGroup]) -> [Int] {
@@ -230,17 +241,5 @@ struct AlbumsView: View {
         }
         .navigationTitle("Albums")
         .navigationDestination(item: $opened) { SwipeDeckView(list: $0) }
-    }
-}
-
-/// Deterministic generator so the Random list stays put while the screen is visible.
-nonisolated struct SeededGenerator: RandomNumberGenerator {
-    private var state: UInt64
-    init(seed: UInt64) { state = seed == 0 ? 0x9E37_79B9_7F4A_7C15 : seed }
-    mutating func next() -> UInt64 {
-        state ^= state << 13
-        state ^= state >> 7
-        state ^= state << 17
-        return state
     }
 }

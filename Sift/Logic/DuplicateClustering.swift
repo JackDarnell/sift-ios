@@ -13,7 +13,8 @@ nonisolated struct Fingerprint: Sendable, Hashable {
 /// Pure grouping logic for the Duplicates feature.
 ///
 /// Two rules create a pile:
-/// 1. **Exact copies** anywhere in the library: same difference hash and same shape.
+/// 1. **Exact copies** anywhere in the library: same difference hash and same shape, confirmed by the
+///    visual comparison (many unrelated flat images, such as blank or mostly white screenshots, share a hash).
 /// 2. **Near-identical shots** taken close together: neighbours in time whose visual distance
 ///    (supplied by the caller, normally from Vision feature prints) is under a threshold.
 nonisolated enum DuplicateClustering {
@@ -49,7 +50,7 @@ nonisolated enum DuplicateClustering {
         for (index, print) in prints.enumerated() { byHash[print.hash, default: []].append(index) }
         for indices in byHash.values where indices.count > 1 {
             for other in indices.dropFirst() where abs(prints[other].aspect - prints[indices[0]].aspect) < 0.02 {
-                sets.union(indices[0], other)
+                if isNearDuplicate(prints[indices[0]], prints[other]) { sets.union(indices[0], other) }
             }
         }
 

@@ -1,0 +1,5 @@
+// Your Apple developer team ID (Xcode > Settings > Accounts, or developer.apple.com > Membership).
+DEVELOPMENT_TEAM = ABCDE12345
+
+// Bundle IDs are unique per team, so change the prefix to something of your own.
+BUNDLE_ID_PREFIX = com.example

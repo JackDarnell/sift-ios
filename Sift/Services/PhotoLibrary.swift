@@ -13,6 +13,8 @@ nonisolated struct AlbumInfo: Identifiable, Hashable, Sendable {
 nonisolated struct LibrarySnapshot: Sendable {
     var assets: [AssetItem] = []
     var albums: [AlbumInfo] = []
+    var months: [MonthGroup] = []
+    var onThisDay: [YearGroup] = []
 }
 
 /// The app's view of the system photo library: permission state, an in-memory index of every
@@ -24,7 +26,12 @@ final class PhotoLibrary: NSObject, PHPhotoLibraryChangeObserver {
     private(set) var assets: [AssetItem] = []
     private(set) var byID: [String: AssetItem] = [:]
     private(set) var albums: [AlbumInfo] = []
+    /// Derived once per load, off the main thread, so screens never regroup a large library while drawing.
+    private(set) var months: [MonthGroup] = []
+    private(set) var onThisDay: [YearGroup] = []
     private(set) var hasLoaded = false
+
+    @ObservationIgnored private var loadGeneration = 0
 
     @ObservationIgnored private var isObserving = false
     @ObservationIgnored private var reloadTask: Task<Void, Never>?
@@ -57,10 +64,18 @@ final class PhotoLibrary: NSObject, PHPhotoLibraryChangeObserver {
     // MARK: Loading
 
     func reload() async {
+        loadGeneration += 1
+        let generation = loadGeneration
         let snapshot = await Self.loadSnapshot()
-        assets = snapshot.assets
-        byID = Dictionary(snapshot.assets.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        albums = snapshot.albums
+        // A newer load started while this one ran; let that one win.
+        guard generation == loadGeneration else { return }
+        if snapshot.assets != assets || !hasLoaded {
+            assets = snapshot.assets
+            byID = Dictionary(snapshot.assets.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            months = snapshot.months
+        }
+        if snapshot.onThisDay != onThisDay { onThisDay = snapshot.onThisDay }
+        if snapshot.albums != albums { albums = snapshot.albums }
         hasLoaded = true
     }
 
@@ -102,6 +117,9 @@ final class PhotoLibrary: NSObject, PHPhotoLibraryChangeObserver {
                 latitude: asset.location?.coordinate.latitude,
                 longitude: asset.location?.coordinate.longitude))
         }
+
+        snapshot.months = LibraryGrouping.months(snapshot.assets)
+        snapshot.onThisDay = LibraryGrouping.onThisDay(snapshot.assets)
 
         let smart: [(PHAssetCollectionSubtype, String)] = [
             (.smartAlbumScreenshots, "camera.viewfinder"),
@@ -163,15 +181,29 @@ final class PhotoLibrary: NSObject, PHPhotoLibraryChangeObserver {
     }
 
     /// Asks the system to delete the assets. iOS shows its own confirmation and moves them to Recently Deleted.
-    /// - Returns: `false` if the user declined.
-    func delete(_ ids: [String]) async throws -> Bool {
+    ///
+    /// Some assets cannot be deleted by any app (photos synced from a computer, for instance), and one
+    /// of those would make the whole request fail, so they are left out.
+    /// - Returns: The identifiers that were deleted, or `nil` if the user declined.
+    func delete(_ ids: [String]) async throws -> [String]? {
+        let deletable = await Self.deletableIDs(ids)
+        guard !deletable.isEmpty else { return [] }
         do {
             try await PHPhotoLibrary.shared().performChanges {
-                PHAssetChangeRequest.deleteAssets(PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil))
+                PHAssetChangeRequest.deleteAssets(PHAsset.fetchAssets(withLocalIdentifiers: deletable, options: nil))
             }
-            return true
+            return deletable
         } catch let error as PHPhotosError where error.code == .userCancelled {
-            return false
+            return nil
         }
+    }
+
+    @concurrent
+    nonisolated private static func deletableIDs(_ ids: [String]) async -> [String] {
+        var result: [String] = []
+        PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil).enumerateObjects { asset, _, _ in
+            if asset.canPerform(.delete) { result.append(asset.localIdentifier) }
+        }
+        return result
     }
 }

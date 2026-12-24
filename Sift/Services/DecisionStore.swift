@@ -33,18 +33,27 @@ nonisolated struct DeletionEntry: Sendable, Hashable {
 final class DecisionStore {
     private(set) var verdicts: [String: Verdict] = [:]
     private(set) var deletions: [DeletionEntry] = []
+    /// `false` when the on-disk store could not be opened and swipes are only held in memory.
+    private(set) var isPersistent = true
 
     @ObservationIgnored private let context: ModelContext
     @ObservationIgnored private var records: [String: DecisionRecord] = [:]
 
     init(inMemory: Bool = false) {
-        let configuration = ModelConfiguration(isStoredInMemoryOnly: inMemory)
-        do {
-            let container = try ModelContainer(for: DecisionRecord.self, configurations: configuration)
-            context = ModelContext(container)
-        } catch {
-            fatalError("Could not open the decision store: \(error)")
+        func open(inMemory: Bool) throws -> ModelContext {
+            let configuration = ModelConfiguration(isStoredInMemoryOnly: inMemory)
+            return ModelContext(try ModelContainer(for: DecisionRecord.self, configurations: configuration))
         }
+        var opened = true
+        do {
+            context = try open(inMemory: inMemory)
+        } catch {
+            // A damaged or unreadable store should not stop the app launching. Progress will not be
+            // saved this session, but the user can still sort and delete.
+            opened = false
+            context = (try? open(inMemory: true)) ?? { fatalError("Could not create a decision store: \(error)") }()
+        }
+        isPersistent = opened
         for record in (try? context.fetch(FetchDescriptor<DecisionRecord>())) ?? [] {
             records[record.assetID] = record
             let verdict = Verdict(rawValue: record.verdictRaw) ?? .keep
@@ -68,7 +77,10 @@ final class DecisionStore {
     var swipedCount: Int { verdicts.count }
     var bytesFreed: Int64 { deletions.reduce(0) { $0 + $1.bytes } }
 
-    func decidedCount(in ids: [String]) -> Int { ids.count { verdicts[$0] != nil } }
+    /// A photo recovered from Recently Deleted still has a `.deleted` record; it counts as unsorted again.
+    func decidedCount(in ids: [String]) -> Int {
+        ids.count { id in verdicts[id].map { $0 != .deleted } ?? false }
+    }
 
     // MARK: Writing
 
@@ -97,13 +109,19 @@ final class DecisionStore {
     }
 
     /// Records that marked assets were removed from the library.
-    func confirmDeleted(_ ids: [String], sizes: [String: Int64], at date: Date = .now) {
-        for id in ids {
-            guard let record = records[id] else { continue }
+    func confirmDeleted(_ items: [AssetItem], sizes: [String: Int64], at date: Date = .now) {
+        for item in items {
+            // The record can already be gone if the library reloaded (and pruned) before we got here.
+            let record = records[item.id] ?? {
+                let created = DecisionRecord(assetID: item.id, verdict: .deleted, isVideo: item.isVideo)
+                context.insert(created)
+                records[item.id] = created
+                return created
+            }()
             record.verdictRaw = Verdict.deleted.rawValue
             record.decidedAt = date
-            record.bytes = sizes[id] ?? 0
-            verdicts[id] = .deleted
+            record.bytes = sizes[item.id] ?? 0
+            verdicts[item.id] = .deleted
             deletions.append(DeletionEntry(date: date, bytes: record.bytes, isVideo: record.isVideo))
         }
         save()
@@ -111,6 +129,9 @@ final class DecisionStore {
 
     /// Drops verdicts for assets that disappeared from the library some other way (deleted in Photos, for instance).
     func prune(existing: Set<String>) {
+        // An empty library is far more likely to be Photos still loading (after a restore or an iOS
+        // update) than the user deleting everything, and pruning then would erase all progress.
+        guard !existing.isEmpty else { return }
         let gone = verdicts.filter { $0.value != .deleted && !existing.contains($0.key) }.map(\.key)
         if !gone.isEmpty { clear(gone) }
     }

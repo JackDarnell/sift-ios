@@ -13,7 +13,7 @@ struct ReviewView: View {
     @State private var outcome: Outcome?
     @State private var errorMessage: String?
 
-    private struct Outcome { let count: Int; let bytes: Int64 }
+    private struct Outcome { let count: Int; let bytes: Int64; let skipped: Int }
     private let columns = [GridItem(.adaptive(minimum: 104), spacing: 3)]
 
     var body: some View {
@@ -23,7 +23,10 @@ struct ReviewView: View {
                     ContentUnavailableView {
                         Label("^[\(outcome.count) Item](inflect: true) Deleted", systemImage: "checkmark.circle")
                     } description: {
-                        Text("You freed \(outcome.bytes.formatted(.byteCount(style: .file))). Deleted items stay in Recently Deleted in Photos for 30 days.")
+                        Text("You freed \(outcome.bytes.formatted(.byteCount(style: .file, spellsOutZero: false))). Deleted items stay in Recently Deleted in Photos for 30 days.")
+                        if outcome.skipped > 0 {
+                            Text("^[\(outcome.skipped) item](inflect: true) could not be deleted by apps (for example, photos synced from a computer) and stayed in your library.")
+                        }
                     } actions: {
                         Button("Done") { dismiss() }
                             .buttonStyle(.glassProminent)
@@ -131,9 +134,17 @@ struct ReviewView: View {
         Task {
             defer { isDeleting = false }
             do {
-                guard try await library.delete(ids) else { return }
-                store.confirmDeleted(ids, sizes: sizes)
-                outcome = Outcome(count: ids.count, bytes: ids.reduce(0) { $0 + (sizes[$1] ?? 0) })
+                // Sizes load in the background when the screen opens; make sure we have them before the files go.
+                if ids.contains(where: { sizes[$0] == nil }) { sizes = await PhotoLibrary.fileSizes(ids) }
+                guard let deleted = try await library.delete(ids) else { return }
+                let deletedSet = Set(deleted)
+                store.confirmDeleted(items.filter { deletedSet.contains($0.id) }, sizes: sizes)
+                // Anything iOS will not let an app delete goes back to "kept" so it does not sit here forever.
+                for item in items where ids.contains(item.id) && !deletedSet.contains(item.id) {
+                    store.set(.keep, for: item)
+                }
+                outcome = Outcome(count: deleted.count, bytes: deleted.reduce(0) { $0 + (sizes[$1] ?? 0) },
+                                  skipped: ids.count - deleted.count)
             } catch {
                 errorMessage = error.localizedDescription
             }

@@ -93,12 +93,17 @@ private func asset(_ id: String, _ date: Date, lat: Double? = nil, lon: Double? 
 
     @Test func exactCopiesGroupAcrossAnyTimeGap() {
         let prints = [print("a", 0, hash: 42), print("b", 900_000, hash: 42), print("c", 10, hash: 7)]
-        let piles = DuplicateClustering.piles(prints) { _, _ in false }
+        let piles = DuplicateClustering.piles(prints) { $0.hash == $1.hash }
         #expect(piles == [["a", "b"]])
     }
 
     @Test func sameHashDifferentShapeIsNotACopy() {
         let prints = [print("a", 0, hash: 42, aspect: 1.5), print("b", 900_000, hash: 42, aspect: 0.66)]
+        #expect(DuplicateClustering.piles(prints) { _, _ in false }.isEmpty)
+    }
+
+    @Test func flatImagesWithTheSameHashAreNotCopiesUnlessTheyLookAlike() {
+        let prints = [print("blank1", 0, hash: 0), print("blank2", 900_000, hash: 0)]
         #expect(DuplicateClustering.piles(prints) { _, _ in false }.isEmpty)
     }
 
@@ -188,12 +193,27 @@ private func asset(_ id: String, _ date: Date, lat: Double? = nil, lon: Double? 
         store.clear(["c"])
         #expect(store.verdict(for: "c") == nil)
 
-        store.confirmDeleted(["b"], sizes: ["b": 2048])
+        store.confirmDeleted([b], sizes: ["b": 2048])
         #expect(store.deletedCount == 1 && store.bytesFreed == 2048 && store.markedCount == 0)
         #expect(store.decidedIDs == ["a"])
 
-        store.prune(existing: [])
+        store.prune(existing: ["someOtherPhoto"])
         #expect(store.keptCount == 0)
         #expect(store.deletedCount == 1, "deleted history survives pruning")
+    }
+
+    @Test func emptyLibraryNeverWipesProgress() {
+        let store = DecisionStore(inMemory: true)
+        store.set(.keep, for: asset("a", date(2025, 1, 1)))
+        store.prune(existing: [])
+        #expect(store.keptCount == 1)
+    }
+
+    @Test func deletionIsRecordedEvenIfTheRecordWasPrunedFirst() {
+        let store = DecisionStore(inMemory: true)
+        let a = asset("a", date(2025, 1, 1))
+        store.confirmDeleted([a], sizes: ["a": 10])
+        #expect(store.deletedCount == 1 && store.bytesFreed == 10)
+        #expect(store.decidedCount(in: ["a"]) == 0, "a recovered photo counts as unsorted")
     }
 }

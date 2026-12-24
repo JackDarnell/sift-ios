@@ -104,6 +104,7 @@ nonisolated enum DuplicateScanEngine {
         // Pass 2: compare neighbours in time with Vision feature prints, computed only where needed.
         let candidateCount = max(DuplicateClustering.candidatePairs(prints).count, 1)
         var features: [String: VNFeaturePrintObservation?] = [:]
+        var featureOrder: [String] = []
         var compared = 0
         var cancelled = false
 
@@ -113,6 +114,12 @@ nonisolated enum DuplicateScanEngine {
                 phAssets[id].flatMap { thumbnail($0, side: 320) }.flatMap(featurePrint)
             }
             features[id] = .some(observation)
+            featureOrder.append(id)
+            // Comparisons run in time order, so old prints are not needed again; keep memory flat on big libraries.
+            if featureOrder.count > 400 {
+                for stale in featureOrder.prefix(200) { features[stale] = nil }
+                featureOrder.removeFirst(200)
+            }
             return observation
         }
 

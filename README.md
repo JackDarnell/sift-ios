@@ -30,7 +30,17 @@ xcodegen generate
 open Sift.xcodeproj
 ```
 
-The Xcode project is generated from `project.yml` and is not checked in. To run on a device, pick your team under Signing & Capabilities.
+The Xcode project is generated from `project.yml` and is not checked in.
+
+## Running on your own iPhone or iPad
+
+1. Copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` and set your team ID and a bundle ID prefix of your own. The file is ignored by git.
+2. Run `xcodegen generate`, then open `Sift.xcodeproj`.
+3. On the device, turn on Developer Mode (Settings > Privacy & Security > Developer Mode), connect it and keep it unlocked.
+4. Choose the device in Xcode's toolbar and press Run. Xcode creates the signing profile for you.
+5. With a free Apple account, the first launch needs you to trust your developer certificate under Settings > General > VPN & Device Management, and the app must be reinstalled every 7 days.
+
+Sift only ever moves photos to Recently Deleted, where Photos keeps them for 30 days.
 
 ## Test data for the Simulator
 

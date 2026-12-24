@@ -10,7 +10,7 @@ struct StatsView: View {
     @State private var showingReview = false
 
     var body: some View {
-        let months = LibraryGrouping.months(library.assets)
+        let months = library.months
         let completed = StatsSummary.completedMonths(months, decided: store.decidedIDs)
         let history = StatsSummary.monthlyDeletions(store.deletions)
 
