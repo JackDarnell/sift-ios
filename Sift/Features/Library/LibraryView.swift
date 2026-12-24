@@ -76,7 +76,7 @@ struct LibraryView: View {
                 }
             }
         }
-        .navigationTitle("Tidyroll")
+        .navigationTitle("Sift")
         .sheet(isPresented: $showingReview) { ReviewView() }
         .onAppear { randomSeed = .random(in: 0...UInt64.max) }
     }

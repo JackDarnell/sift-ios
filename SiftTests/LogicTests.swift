@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import Tidyroll
+@testable import Sift
 
 private let utc: Calendar = {
     var calendar = Calendar(identifier: .gregorian)

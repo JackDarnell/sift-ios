@@ -6,6 +6,7 @@ struct SwipeDeckView: View {
     @Environment(DecisionStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     let list: SwipeList
 
@@ -19,14 +20,31 @@ struct SwipeDeckView: View {
 
     /// Horizontal travel, in points, that commits a swipe.
     private let threshold: CGFloat = 110
+    /// Far enough to clear the widest iPad in landscape.
+    private let exitDistance: CGFloat = 1500
 
     var body: some View {
         VStack(spacing: 16) {
             if let deck {
                 if let current = deck.current.flatMap({ library.byID[$0] }) {
+                    let next = deck.next.flatMap { library.byID[$0] }
                     progressHeader(deck)
-                    cards(current: current, next: deck.next.flatMap { library.byID[$0] })
-                    controls(deck)
+                    if verticalSizeClass == .compact {
+                        // Landscape iPhone: there is no room under the card, so the buttons sit on
+                        // the side each swipe goes to.
+                        HStack(spacing: 20) {
+                            deleteControl
+                            cards(current: current, next: next)
+                            VStack(spacing: 4) {
+                                keepControl
+                                undoControl(deck)
+                            }
+                        }
+                    } else {
+                        cards(current: current, next: next)
+                            .frame(maxWidth: 760)
+                        controls(deck)
+                    }
                 } else {
                     finished(deck)
                 }
@@ -68,11 +86,14 @@ struct SwipeDeckView: View {
     private func progressHeader(_ deck: DeckState) -> some View {
         VStack(spacing: 6) {
             ProgressView(value: Double(deck.completed), total: Double(max(deck.total, 1)))
-            Text("\(deck.completed + 1) of \(deck.total)")
-                .font(.footnote.monospacedDigit())
-                .foregroundStyle(.secondary)
+            if verticalSizeClass != .compact {
+                Text("\(deck.completed + 1) of \(deck.total)")
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(.top, 8)
+        .accessibilityValue("\(deck.completed + 1) of \(deck.total)")
         .accessibilityElement(children: .combine)
     }
 
@@ -100,16 +121,14 @@ struct SwipeDeckView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// Portrait and iPad: a row of buttons under the card.
     private func controls(_ deck: DeckState) -> some View {
         VStack(spacing: 10) {
             HStack(alignment: .top, spacing: 30) {
-                control("Delete", systemImage: "trash", tint: .red, large: true) { commit(.marked) }
-                control("Undo", systemImage: "arrow.uturn.backward", tint: nil, large: false) { undo() }
-                    .disabled(!deck.canUndo)
-                control("Keep", systemImage: "checkmark", tint: .green, large: true) { commit(.keep) }
+                deleteControl
+                undoControl(deck)
+                keepControl
             }
-            .disabled(isCommitting)
-
             if swipesMade < 3 {
                 Text("Swipe right to keep, left to delete. Nothing is removed until you review.")
                     .font(.footnote)
@@ -118,6 +137,19 @@ struct SwipeDeckView: View {
                     .transition(.opacity)
             }
         }
+    }
+
+    private var deleteControl: some View {
+        control("Delete", systemImage: "trash", tint: .red, large: true) { commit(.marked) }
+    }
+
+    private var keepControl: some View {
+        control("Keep", systemImage: "checkmark", tint: .green, large: true) { commit(.keep) }
+    }
+
+    private func undoControl(_ deck: DeckState) -> some View {
+        control("Undo", systemImage: "arrow.uturn.backward", tint: nil, large: false) { undo() }
+            .disabled(!deck.canUndo)
     }
 
     private func control(_ title: String, systemImage: String, tint: Color?, large: Bool,
@@ -137,6 +169,7 @@ struct SwipeDeckView: View {
             .padding(.top, large ? 0 : 8)
         }
         .buttonStyle(.plain)
+        .disabled(isCommitting)
         .accessibilityLabel(title == "Delete" ? "Mark for Deletion" : title)
     }
 
@@ -192,7 +225,7 @@ struct SwipeDeckView: View {
         guard !isCommitting, let id = deck?.current, let asset = library.byID[id] else { return }
         isCommitting = true
         feedback += 1
-        let exit = CGSize(width: verdict == .keep ? 520 : -520, height: drag.height)
+        let exit = CGSize(width: verdict == .keep ? exitDistance : -exitDistance, height: drag.height)
         withAnimation(.easeOut(duration: reduceMotion ? 0.01 : 0.22)) {
             drag = exit
         } completion: {
@@ -217,7 +250,7 @@ struct SwipeDeckView: View {
         guard !reduceMotion else { return }
         var transaction = Transaction()
         transaction.disablesAnimations = true
-        withTransaction(transaction) { drag = CGSize(width: cameFromRight ? 520 : -520, height: 0) }
+        withTransaction(transaction) { drag = CGSize(width: cameFromRight ? exitDistance : -exitDistance, height: 0) }
         withAnimation(.spring(duration: 0.35)) { drag = .zero }
     }
 

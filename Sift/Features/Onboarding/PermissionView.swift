@@ -41,9 +41,9 @@ struct PermissionView: View {
         case .notDetermined:
             "Swipe right to keep, left to delete. Nothing is removed until you review and confirm, and nothing ever leaves your device."
         case .limited:
-            "Tidyroll can only see the photos you selected. To sort months, find duplicates and browse places, choose Full Access in Settings."
+            "Sift can only see the photos you selected. To sort months, find duplicates and browse places, choose Full Access in Settings."
         default:
-            "Tidyroll needs access to your photo library to help you sort it. You can turn it on in Settings."
+            "Sift needs access to your photo library to help you sort it. You can turn it on in Settings."
         }
     }
 }

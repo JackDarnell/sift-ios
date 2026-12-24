@@ -1,4 +1,4 @@
-name: Tidyroll
+name: Sift
 options:
   deploymentTarget:
     iOS: "27.0"
@@ -12,37 +12,38 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""
 targets:
-  Tidyroll:
+  Sift:
     type: application
     platform: iOS
-    sources: [Tidyroll]
+    sources: [Sift]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.tidyroll.Tidyroll
-        TARGETED_DEVICE_FAMILY: "1"
+        PRODUCT_BUNDLE_IDENTIFIER: app.siftphotos.Sift
+        TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        INFOPLIST_KEY_CFBundleDisplayName: Tidyroll
+        INFOPLIST_KEY_CFBundleDisplayName: Sift
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.photography
-        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Tidyroll needs access to your whole photo library so you can sort it and delete the photos you choose. Nothing leaves your device."
-  TidyrollTests:
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Sift needs access to your whole photo library so you can sort it and delete the photos you choose. Nothing leaves your device."
+  SiftTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [TidyrollTests]
+    sources: [SiftTests]
     dependencies:
-      - target: Tidyroll
+      - target: Sift
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.tidyroll.TidyrollTests
+        PRODUCT_BUNDLE_IDENTIFIER: app.siftphotos.SiftTests
         GENERATE_INFOPLIST_FILE: YES
 schemes:
-  Tidyroll:
+  Sift:
     build:
       targets:
-        Tidyroll: all
-        TidyrollTests: [test]
+        Sift: all
+        SiftTests: [test]
     test:
-      targets: [TidyrollTests]
+      targets: [SiftTests]

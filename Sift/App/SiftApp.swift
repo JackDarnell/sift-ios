@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct TidyrollApp: App {
+struct SiftApp: App {
     @State private var library = PhotoLibrary()
     @State private var store = DecisionStore()
     @State private var duplicates = DuplicateFinder()

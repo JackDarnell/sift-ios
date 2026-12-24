@@ -30,7 +30,7 @@ struct DuplicatesView: View {
                 ContentUnavailableView {
                     Label("Find Duplicates", systemImage: "square.on.square")
                 } description: {
-                    Text("Tidyroll groups exact copies and near-identical shots into piles so you can keep the best one.")
+                    Text("Sift groups exact copies and near-identical shots into piles so you can keep the best one.")
                 } actions: {
                     Button("Scan Library") { finder.scan(library.assets) }
                         .buttonStyle(.glassProminent)

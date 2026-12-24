@@ -6,6 +6,7 @@ struct StatsView: View {
     @Environment(PhotoLibrary.self) private var library
     @Environment(DecisionStore.self) private var store
 
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showingReview = false
 
     var body: some View {
@@ -15,11 +16,11 @@ struct StatsView: View {
 
         List {
             Section {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: horizontalSizeClass == .regular ? 4 : 2), spacing: 12) {
                     StatTile(title: "Swiped", value: store.swipedCount.formatted(), symbol: "hand.draw", tint: .blue)
                     StatTile(title: "Kept", value: store.keptCount.formatted(), symbol: "checkmark", tint: .green)
                     StatTile(title: "Deleted", value: store.deletedCount.formatted(), symbol: "trash.fill", tint: .red)
-                    StatTile(title: "Space Freed", value: store.bytesFreed.formatted(.byteCount(style: .file)),
+                    StatTile(title: "Space Freed", value: store.bytesFreed.formatted(.byteCount(style: .file, spellsOutZero: false)),
                              symbol: "internaldrive.fill", tint: .orange)
                 }
                 .listRowInsets(EdgeInsets())
@@ -60,7 +61,7 @@ struct StatsView: View {
             }
 
             Section {
-                Label("Everything happens on this iPhone. Tidyroll has no account, no ads and no tracking.",
+                Label("Everything happens on this device. Sift has no account, no ads and no tracking.",
                       systemImage: "lock.shield")
                     .font(.footnote)
                     .foregroundStyle(.secondary)

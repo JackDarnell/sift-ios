@@ -1,6 +1,6 @@
-# Tidyroll
+# Sift
 
-An open source iOS app for cleaning up your photo library one swipe at a time.
+An open source iPhone and iPad app for cleaning up your photo library one swipe at a time.
 
 Swipe right to keep, left to mark for deletion. Nothing is removed until you review your choices and confirm, and nothing ever leaves your device: no account, no ads, no analytics, no network calls apart from Apple's map and place-name services.
 
@@ -27,7 +27,7 @@ Not included, on purpose: editing tools, streaks, subscriptions.
 
 ```bash
 xcodegen generate
-open Tidyroll.xcodeproj
+open Sift.xcodeproj
 ```
 
 The Xcode project is generated from `project.yml` and is not checked in. To run on a device, pick your team under Signing & Capabilities.
@@ -44,27 +44,27 @@ xcrun simctl addmedia booted Scripts/seed-output/*
 ## Tests
 
 ```bash
-xcodebuild test -project Tidyroll.xcodeproj -scheme Tidyroll -destination 'platform=iOS Simulator,name=iPhone 17'
+xcodebuild test -project Sift.xcodeproj -scheme Sift -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 
-The sorting logic (month grouping, On This Day, the deck state machine, duplicate clustering, place clustering, stats) lives in `Tidyroll/Logic` as pure Swift with no PhotoKit dependency, and is covered by `TidyrollTests`.
+The sorting logic (month grouping, On This Day, the deck state machine, duplicate clustering, place clustering, stats) lives in `Sift/Logic` as pure Swift with no PhotoKit dependency, and is covered by `SiftTests`.
 
 ## Project layout
 
 | Path | What is there |
 | --- | --- |
-| `Tidyroll/Model` | Value types shared across the app |
-| `Tidyroll/Logic` | Pure, unit-tested sorting and clustering |
-| `Tidyroll/Services` | PhotoKit, SwiftData, Vision and MapKit wrappers |
-| `Tidyroll/Features` | One folder of SwiftUI views per screen |
+| `Sift/Model` | Value types shared across the app |
+| `Sift/Logic` | Pure, unit-tested sorting and clustering |
+| `Sift/Services` | PhotoKit, SwiftData, Vision and MapKit wrappers |
+| `Sift/Features` | One folder of SwiftUI views per screen |
 | `Scripts` | Simulator test data generator |
 
 ## Design
 
-Tidyroll uses standard SwiftUI components and system styling throughout: lists, tab bar, sheets, SF Symbols, system colours, Dynamic Type, and VoiceOver actions for every swipe.
+Sift uses standard SwiftUI components and system styling throughout: lists, tab bar, sheets, SF Symbols, system colours, Dynamic Type, and VoiceOver actions for every swipe.
 
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
 
-Tidyroll is an independent project and is not affiliated with any other photo cleaning app.
+Sift is an independent project and is not affiliated with any other photo cleaning app.

@@ -102,7 +102,7 @@ func write(_ image: CGImage, date: Date, city: City?, quality: Double = 0.85, ji
     var properties: [CFString: Any] = [
         kCGImageDestinationLossyCompressionQuality: quality,
         kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: stamp, kCGImagePropertyExifDateTimeDigitized: stamp],
-        kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFDateTime: stamp, kCGImagePropertyTIFFMake: "Tidyroll", kCGImagePropertyTIFFModel: "Seed"],
+        kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFDateTime: stamp, kCGImagePropertyTIFFMake: "Sift", kCGImagePropertyTIFFModel: "Seed"],
     ]
     if let city {
         var rng = SplitMix(state: UInt64(fileIndex) &+ jitter)
