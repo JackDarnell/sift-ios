@@ -1,0 +1,121 @@
+import Foundation
+import Observation
+import SwiftData
+
+/// One persisted swipe. Records for deleted assets are kept so stats survive the deletion.
+@Model
+final class DecisionRecord {
+    @Attribute(.unique) var assetID: String
+    var verdictRaw: Int
+    var decidedAt: Date
+    var isVideo: Bool
+    /// File size, filled in when the asset is deleted.
+    var bytes: Int64
+
+    init(assetID: String, verdict: Verdict, decidedAt: Date = .now, isVideo: Bool, bytes: Int64 = 0) {
+        self.assetID = assetID
+        self.verdictRaw = verdict.rawValue
+        self.decidedAt = decidedAt
+        self.isVideo = isVideo
+        self.bytes = bytes
+    }
+}
+
+/// A confirmed deletion, as shown in Stats.
+nonisolated struct DeletionEntry: Sendable, Hashable {
+    let date: Date
+    let bytes: Int64
+    let isVideo: Bool
+}
+
+/// Source of truth for every swipe. Keeps an in-memory index for fast lookups and writes through to SwiftData.
+@Observable
+final class DecisionStore {
+    private(set) var verdicts: [String: Verdict] = [:]
+    private(set) var deletions: [DeletionEntry] = []
+
+    @ObservationIgnored private let context: ModelContext
+    @ObservationIgnored private var records: [String: DecisionRecord] = [:]
+
+    init(inMemory: Bool = false) {
+        let configuration = ModelConfiguration(isStoredInMemoryOnly: inMemory)
+        do {
+            let container = try ModelContainer(for: DecisionRecord.self, configurations: configuration)
+            context = ModelContext(container)
+        } catch {
+            fatalError("Could not open the decision store: \(error)")
+        }
+        for record in (try? context.fetch(FetchDescriptor<DecisionRecord>())) ?? [] {
+            records[record.assetID] = record
+            let verdict = Verdict(rawValue: record.verdictRaw) ?? .keep
+            verdicts[record.assetID] = verdict
+            if verdict == .deleted {
+                deletions.append(DeletionEntry(date: record.decidedAt, bytes: record.bytes, isVideo: record.isVideo))
+            }
+        }
+    }
+
+    // MARK: Reading
+
+    func verdict(for id: String) -> Verdict? { verdicts[id] }
+
+    /// Assets that are still in the library and already have a verdict.
+    var decidedIDs: Set<String> { Set(verdicts.lazy.filter { $0.value != .deleted }.map(\.key)) }
+    var markedIDs: [String] { verdicts.lazy.filter { $0.value == .marked }.map(\.key) }
+    var markedCount: Int { verdicts.values.count { $0 == .marked } }
+    var keptCount: Int { verdicts.values.count { $0 == .keep } }
+    var deletedCount: Int { deletions.count }
+    var swipedCount: Int { verdicts.count }
+    var bytesFreed: Int64 { deletions.reduce(0) { $0 + $1.bytes } }
+
+    func decidedCount(in ids: [String]) -> Int { ids.count { verdicts[$0] != nil } }
+
+    // MARK: Writing
+
+    func set(_ verdict: Verdict, for asset: AssetItem) {
+        if let record = records[asset.id] {
+            record.verdictRaw = verdict.rawValue
+            record.decidedAt = .now
+        } else {
+            let record = DecisionRecord(assetID: asset.id, verdict: verdict, isVideo: asset.isVideo)
+            context.insert(record)
+            records[asset.id] = record
+        }
+        verdicts[asset.id] = verdict
+        save()
+    }
+
+    /// Forgets a verdict (undo, or "sort again").
+    func clear(_ ids: some Sequence<String>) {
+        for id in ids {
+            guard let record = records[id], verdicts[id] != .deleted else { continue }
+            context.delete(record)
+            records[id] = nil
+            verdicts[id] = nil
+        }
+        save()
+    }
+
+    /// Records that marked assets were removed from the library.
+    func confirmDeleted(_ ids: [String], sizes: [String: Int64], at date: Date = .now) {
+        for id in ids {
+            guard let record = records[id] else { continue }
+            record.verdictRaw = Verdict.deleted.rawValue
+            record.decidedAt = date
+            record.bytes = sizes[id] ?? 0
+            verdicts[id] = .deleted
+            deletions.append(DeletionEntry(date: date, bytes: record.bytes, isVideo: record.isVideo))
+        }
+        save()
+    }
+
+    /// Drops verdicts for assets that disappeared from the library some other way (deleted in Photos, for instance).
+    func prune(existing: Set<String>) {
+        let gone = verdicts.filter { $0.value != .deleted && !existing.contains($0.key) }.map(\.key)
+        if !gone.isEmpty { clear(gone) }
+    }
+
+    private func save() {
+        try? context.save()
+    }
+}
