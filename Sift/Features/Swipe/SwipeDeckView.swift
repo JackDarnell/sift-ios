@@ -7,22 +7,19 @@ struct SwipeDeckView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let list: SwipeList
 
     @State private var deck: DeckState?
     @State private var drag: CGSize = .zero
-    @State private var isCommitting = false
     @State private var details: AssetItem?
     @State private var showingReview = false
     @State private var feedback = 0
-    /// The committed choice, shown on the card while it leaves.
-    @State private var outcome: Verdict?
-    @State private var exitScale: CGFloat = 1
-    @State private var exitOpacity: Double = 1
-    @State private var cardSize: CGSize = .zero
-    @State private var trailingInset: CGFloat = 0
+    /// Cards that have been decided and are still flying off. They sit above the deck and ignore
+    /// touches, so the next card can be swiped straight away.
+    @State private var departing: [Departure] = []
     @State private var keepBump = 0
     @State private var trashBump = 0
     @AppStorage("swipesMade") private var swipesMade = 0
@@ -64,7 +61,6 @@ struct SwipeDeckView: View {
         .padding(.horizontal)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.trailing } action: { trailingInset = $0 }
         .background(Color(.systemGroupedBackground))
         .navigationTitle(list.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -102,6 +98,7 @@ struct SwipeDeckView: View {
                 deck = DeckState(assetIDs: list.assetIDs.filter { library.byID[$0] != nil }, decided: store.decidedIDs)
             }
         }
+        .task(id: deck?.index) { await preloadUpcoming() }
         .onChange(of: library.assets) { _, assets in
             deck?.remove(missing: Set(assets.map(\.id)))
         }
@@ -132,9 +129,7 @@ struct SwipeDeckView: View {
                     .id(next.id)
                     .accessibilityHidden(true)
             }
-            AssetCard(asset: current, isTop: true, keepAmount: drag.width / threshold, outcome: outcome) { details = current }
-                .scaleEffect(exitScale)
-                .opacity(exitOpacity)
+            AssetCard(asset: current, isTop: true, keepAmount: drag.width / threshold) { details = current }
                 .offset(drag)
                 .rotationEffect(.degrees(reduceMotion ? 0 : Double(drag.width) / 22), anchor: .bottom)
                 .id(current.id)
@@ -146,18 +141,13 @@ struct SwipeDeckView: View {
                 .accessibilityAction(named: "Keep") { commit(.keep) }
                 .accessibilityAction(named: "Mark for Deletion") { commit(.marked) }
                 .accessibilityAction(named: "Show Details") { details = current }
+            ForEach(departing) { departure in
+                DepartingCard(departure: departure, distance: exitDistance, reduceMotion: reduceMotion) {
+                    departing.removeAll { $0.id == departure.id }
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
-    }
-
-    /// Roughly where the trash button in the toolbar sits, relative to the middle of the card.
-    private var trashOffset: CGSize {
-        if trailingInset > 60 {
-            // iPhone Duo: the system moves the toolbar into a strip down the trailing edge.
-            return CGSize(width: cardSize.width / 2 + trailingInset / 2 + 16, height: -cardSize.height / 2 + 150)
-        }
-        return CGSize(width: cardSize.width / 2 - 24, height: -(cardSize.height / 2 + 64))
     }
 
     /// Portrait and iPad: a row of buttons under the card.
@@ -211,7 +201,6 @@ struct SwipeDeckView: View {
             .padding(.top, large ? 0 : 8)
         }
         .buttonStyle(.plain)
-        .disabled(isCommitting)
         .accessibilityLabel(title == "Delete" ? "Mark for Deletion" : title)
         // The tick symbol would otherwise make VoiceOver announce the Keep button as "selected".
         .accessibilityRemoveTraits(.isSelected)
@@ -250,11 +239,9 @@ struct SwipeDeckView: View {
     private var swipeGesture: some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
-                guard !isCommitting else { return }
                 drag = value.translation
             }
             .onEnded { value in
-                guard !isCommitting else { return }
                 let travel = abs(value.translation.width) > threshold
                     ? value.translation.width : value.predictedEndTranslation.width
                 if abs(travel) > threshold, abs(value.translation.width) > 40 {
@@ -265,68 +252,44 @@ struct SwipeDeckView: View {
             }
     }
 
-    /// A committed swipe plays in two beats: the card confirms the choice (green tick or red trash),
-    /// then a kept card flies off to the right while a deleted one shrinks into the trash button.
+    /// Records the choice and moves on at once. The decided card carries on off-screen in the
+    /// direction it was sent (right to keep, left to delete) as a `DepartingCard`, so nothing
+    /// waits on the animation and quick swipes are never dropped.
     private func commit(_ verdict: Verdict) {
-        guard !isCommitting, let id = deck?.current, let asset = library.byID[id] else { return }
-        isCommitting = true
+        guard let id = deck?.current, let asset = library.byID[id] else { return }
         feedback += 1
-        let isKeep = verdict == .keep
-        if isKeep { keepBump += 1 }
-
-        withAnimation(.spring(duration: 0.2, bounce: 0.35)) {
-            outcome = verdict
-            if !reduceMotion {
-                drag = CGSize(width: isKeep ? max(drag.width, 44) : min(drag.width, -44), height: drag.height)
-            }
-        } completion: {
-            withAnimation(.easeIn(duration: reduceMotion ? 0.15 : 0.28)) {
-                if reduceMotion {
-                    exitOpacity = 0
-                } else if isKeep {
-                    drag = CGSize(width: exitDistance, height: drag.height)
-                } else {
-                    drag = trashOffset
-                    exitScale = 0.06
-                    exitOpacity = 0
-                }
-            } completion: {
-                store.set(verdict, for: asset)
-                if !isKeep { trashBump += 1 }
-                if swipesMade < 3 { swipesMade += 1 }
-                withoutAnimation {
-                    deck?.decide(verdict)
-                    resetCard()
-                }
-                isCommitting = false
-            }
+        if verdict == .keep { keepBump += 1 } else { trashBump += 1 }
+        departing.append(Departure(asset: asset, verdict: verdict, start: drag))
+        store.set(verdict, for: asset)
+        if swipesMade < 3 { swipesMade += 1 }
+        withoutAnimation {
+            deck?.decide(verdict)
+            drag = .zero
         }
     }
 
     private func undo() {
-        guard !isCommitting, let id = deck?.undo() else { return }
-        // Bring the card back from where it went: the right edge if kept, the trash if marked.
+        guard let id = deck?.undo() else { return }
+        // Bring the card back from the side it left by.
         let wasKept = store.verdict(for: id) == .keep
         store.clear([id])
         feedback += 1
+        departing.removeAll()
         guard !reduceMotion else { return }
-        withoutAnimation {
-            if wasKept {
-                drag = CGSize(width: exitDistance, height: 0)
-            } else {
-                drag = trashOffset
-                exitScale = 0.06
-                exitOpacity = 0
-            }
-        }
-        withAnimation(.spring(duration: 0.38)) { resetCard() }
+        withoutAnimation { drag = CGSize(width: wasKept ? exitDistance : -exitDistance, height: 0) }
+        withAnimation(.spring(duration: 0.3)) { drag = .zero }
     }
 
-    private func resetCard() {
-        drag = .zero
-        outcome = nil
-        exitScale = 1
-        exitOpacity = 1
+    /// Warms the image cache a few cards ahead, so quick swiping never lands on a blank card.
+    private func preloadUpcoming() async {
+        guard let deck else { return }
+        let upcoming = deck.queue.dropFirst(deck.index + 1).prefix(4)
+        for id in upcoming where ImageLoader.cached(id) == nil {
+            if Task.isCancelled { return }
+            if let image = await ImageLoader.image(id: id, pixelSize: 400 * displayScale, quality: .fast) {
+                ImageLoader.remember(image, for: id)
+            }
+        }
     }
 
     private func withoutAnimation(_ body: () -> Void) {
@@ -338,5 +301,53 @@ struct SwipeDeckView: View {
     private func accessibilityDescription(_ asset: AssetItem) -> String {
         let kind = asset.isVideo ? "Video" : asset.isScreenshot ? "Screenshot" : "Photo"
         return "\(kind), \(asset.creationDate.formatted(date: .long, time: .shortened))"
+    }
+}
+
+/// A card that has just been decided, on its way out.
+private struct Departure: Identifiable {
+    let id = UUID()
+    let asset: AssetItem
+    let verdict: Verdict
+    /// Where the finger let go, so the exit continues from there.
+    let start: CGSize
+}
+
+/// Shows the decided card with its green tick or red trash and slides it off the side it was sent to.
+private struct DepartingCard: View {
+    let departure: Departure
+    let distance: CGFloat
+    let reduceMotion: Bool
+    let onFinished: () -> Void
+
+    @State private var offset: CGSize
+    @State private var opacity = 1.0
+
+    init(departure: Departure, distance: CGFloat, reduceMotion: Bool, onFinished: @escaping () -> Void) {
+        self.departure = departure
+        self.distance = distance
+        self.reduceMotion = reduceMotion
+        self.onFinished = onFinished
+        _offset = State(initialValue: departure.start)
+    }
+
+    var body: some View {
+        AssetCard(asset: departure.asset, isTop: false, outcome: departure.verdict)
+            .offset(offset)
+            .rotationEffect(.degrees(reduceMotion ? 0 : Double(offset.width) / 22), anchor: .bottom)
+            .opacity(opacity)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear {
+                withAnimation(.easeIn(duration: reduceMotion ? 0.15 : 0.24)) {
+                    if reduceMotion {
+                        opacity = 0
+                    } else {
+                        offset = CGSize(width: departure.verdict == .keep ? distance : -distance, height: offset.height)
+                    }
+                } completion: {
+                    onFinished()
+                }
+            }
     }
 }
