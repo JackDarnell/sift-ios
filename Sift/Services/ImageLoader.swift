@@ -8,6 +8,21 @@ nonisolated enum ImageLoader {
 
     enum Quality { case fast, high }
 
+    /// The largest image loaded so far for recently shown assets, so a card that moves to the top of
+    /// the deck can draw at once instead of flashing a placeholder while it reloads.
+    nonisolated(unsafe) private static let recent: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 40
+        return cache
+    }()
+
+    static func cached(_ id: String) -> UIImage? { recent.object(forKey: id as NSString) }
+
+    static func remember(_ image: UIImage, for id: String) {
+        if let existing = cached(id), existing.size.width >= image.size.width { return }
+        recent.setObject(image, forKey: id as NSString)
+    }
+
     /// Loads one image for an asset. Returns `nil` if the asset is gone or cannot be decoded.
     static func image(id: String, pixelSize: CGFloat, quality: Quality) async -> UIImage? {
         guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else { return nil }
@@ -63,7 +78,7 @@ struct AssetImage: View {
 
     var body: some View {
         ZStack {
-            if let image {
+            if let image = image ?? ImageLoader.cached(id) {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
@@ -72,13 +87,15 @@ struct AssetImage: View {
             }
         }
         .task(id: id) {
-            image = nil
+            image = ImageLoader.cached(id)
             let pixels = size * displayScale
             if let quick = await ImageLoader.image(id: id, pixelSize: min(pixels, 400), quality: .fast) {
                 image = quick
+                ImageLoader.remember(quick, for: id)
             }
             if sharp || image == nil, let full = await ImageLoader.image(id: id, pixelSize: pixels, quality: .high) {
                 image = full
+                ImageLoader.remember(full, for: id)
             }
         }
     }

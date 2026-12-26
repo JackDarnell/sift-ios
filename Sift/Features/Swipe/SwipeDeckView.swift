@@ -16,6 +16,13 @@ struct SwipeDeckView: View {
     @State private var details: AssetItem?
     @State private var showingReview = false
     @State private var feedback = 0
+    /// The committed choice, shown on the card while it leaves.
+    @State private var outcome: Verdict?
+    @State private var exitScale: CGFloat = 1
+    @State private var exitOpacity: Double = 1
+    @State private var cardSize: CGSize = .zero
+    @State private var keepBump = 0
+    @State private var trashBump = 0
     @AppStorage("swipesMade") private var swipesMade = 0
 
     /// Horizontal travel, in points, that commits a swipe.
@@ -63,6 +70,7 @@ struct SwipeDeckView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showingReview = true } label: {
                     Label("Review Marked Items", systemImage: "trash")
+                        .symbolEffect(.bounce, value: trashBump)
                 }
                 .badge(store.markedCount)
                 .disabled(store.markedCount == 0)
@@ -105,7 +113,9 @@ struct SwipeDeckView: View {
                     .id(next.id)
                     .accessibilityHidden(true)
             }
-            AssetCard(asset: current, isTop: true, keepAmount: drag.width / threshold) { details = current }
+            AssetCard(asset: current, isTop: true, keepAmount: drag.width / threshold, outcome: outcome) { details = current }
+                .scaleEffect(exitScale)
+                .opacity(exitOpacity)
                 .offset(drag)
                 .rotationEffect(.degrees(reduceMotion ? 0 : Double(drag.width) / 22), anchor: .bottom)
                 .id(current.id)
@@ -119,6 +129,12 @@ struct SwipeDeckView: View {
                 .accessibilityAction(named: "Show Details") { details = current }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
+    }
+
+    /// Where the trash button in the toolbar sits, relative to the middle of the card.
+    private var trashOffset: CGSize {
+        CGSize(width: cardSize.width / 2 - 24, height: -(cardSize.height / 2 + 64))
     }
 
     /// Portrait and iPad: a row of buttons under the card.
@@ -144,7 +160,7 @@ struct SwipeDeckView: View {
     }
 
     private var keepControl: some View {
-        control("Keep", systemImage: "checkmark", tint: .green, large: true) { commit(.keep) }
+        control("Keep", systemImage: "checkmark", tint: .green, large: true, bump: keepBump) { commit(.keep) }
     }
 
     private func undoControl(_ deck: DeckState) -> some View {
@@ -152,12 +168,13 @@ struct SwipeDeckView: View {
             .disabled(!deck.canUndo)
     }
 
-    private func control(_ title: String, systemImage: String, tint: Color?, large: Bool,
+    private func control(_ title: String, systemImage: String, tint: Color?, large: Bool, bump: Int = 0,
                          action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 6) {
                 Image(systemName: systemImage)
                     .font((large ? Font.title2 : .body).weight(.semibold))
+                    .symbolEffect(.bounce, value: bump)
                     .foregroundStyle(tint ?? .primary)
                     .frame(width: large ? 64 : 48, height: large ? 64 : 48)
                     .glassEffect(.regular.interactive(), in: .circle)
@@ -221,37 +238,74 @@ struct SwipeDeckView: View {
             }
     }
 
+    /// A committed swipe plays in two beats: the card confirms the choice (green tick or red trash),
+    /// then a kept card flies off to the right while a deleted one shrinks into the trash button.
     private func commit(_ verdict: Verdict) {
         guard !isCommitting, let id = deck?.current, let asset = library.byID[id] else { return }
         isCommitting = true
         feedback += 1
-        let exit = CGSize(width: verdict == .keep ? exitDistance : -exitDistance, height: drag.height)
-        withAnimation(.easeOut(duration: reduceMotion ? 0.01 : 0.22)) {
-            drag = exit
-        } completion: {
-            store.set(verdict, for: asset)
-            if swipesMade < 3 { swipesMade += 1 }
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                deck?.decide(verdict)
-                drag = .zero
+        let isKeep = verdict == .keep
+        if isKeep { keepBump += 1 }
+
+        withAnimation(.spring(duration: 0.2, bounce: 0.35)) {
+            outcome = verdict
+            if !reduceMotion {
+                drag = CGSize(width: isKeep ? max(drag.width, 44) : min(drag.width, -44), height: drag.height)
             }
-            isCommitting = false
+        } completion: {
+            withAnimation(.easeIn(duration: reduceMotion ? 0.15 : 0.28)) {
+                if reduceMotion {
+                    exitOpacity = 0
+                } else if isKeep {
+                    drag = CGSize(width: exitDistance, height: drag.height)
+                } else {
+                    drag = trashOffset
+                    exitScale = 0.06
+                    exitOpacity = 0
+                }
+            } completion: {
+                store.set(verdict, for: asset)
+                if !isKeep { trashBump += 1 }
+                if swipesMade < 3 { swipesMade += 1 }
+                withoutAnimation {
+                    deck?.decide(verdict)
+                    resetCard()
+                }
+                isCommitting = false
+            }
         }
     }
 
     private func undo() {
         guard !isCommitting, let id = deck?.undo() else { return }
-        // Bring the card back from the side it left by.
-        let cameFromRight = store.verdict(for: id) == .keep
+        // Bring the card back from where it went: the right edge if kept, the trash if marked.
+        let wasKept = store.verdict(for: id) == .keep
         store.clear([id])
         feedback += 1
         guard !reduceMotion else { return }
+        withoutAnimation {
+            if wasKept {
+                drag = CGSize(width: exitDistance, height: 0)
+            } else {
+                drag = trashOffset
+                exitScale = 0.06
+                exitOpacity = 0
+            }
+        }
+        withAnimation(.spring(duration: 0.38)) { resetCard() }
+    }
+
+    private func resetCard() {
+        drag = .zero
+        outcome = nil
+        exitScale = 1
+        exitOpacity = 1
+    }
+
+    private func withoutAnimation(_ body: () -> Void) {
         var transaction = Transaction()
         transaction.disablesAnimations = true
-        withTransaction(transaction) { drag = CGSize(width: cameFromRight ? exitDistance : -exitDistance, height: 0) }
-        withAnimation(.spring(duration: 0.35)) { drag = .zero }
+        withTransaction(transaction, body)
     }
 
     private func accessibilityDescription(_ asset: AssetItem) -> String {

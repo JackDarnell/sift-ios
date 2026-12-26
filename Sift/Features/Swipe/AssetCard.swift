@@ -8,6 +8,8 @@ struct AssetCard: View {
     let isTop: Bool
     /// -1 (fully towards delete) ... +1 (fully towards keep).
     var keepAmount: CGFloat = 0
+    /// Set once a swipe is committed: the card confirms the choice before it leaves.
+    var outcome: Verdict?
     var onInfo: () -> Void = {}
 
     var body: some View {
@@ -26,12 +28,13 @@ struct AssetCard: View {
                     }
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height)
-                .overlay(alignment: .topLeading) { stamp("KEEP", color: .green).opacity(Double(max(keepAmount, 0))) }
-                .overlay(alignment: .topTrailing) { stamp("DELETE", color: .red).opacity(Double(max(-keepAmount, 0))) }
+                .overlay(alignment: .topLeading) { stamp("KEEP", color: .green).opacity(outcome == nil ? Double(max(keepAmount, 0)) : 0) }
+                .overlay(alignment: .topTrailing) { stamp("DELETE", color: .red).opacity(outcome == nil ? Double(max(-keepAmount, 0)) : 0) }
             }
             caption
         }
         .background(Color(.secondarySystemGroupedBackground))
+        .overlay { if let outcome { confirmation(outcome) } }
         .clipShape(.rect(cornerRadius: 28))
         .contentShape(.rect(cornerRadius: 28))
         .shadow(color: .black.opacity(isTop ? 0.12 : 0), radius: 14, y: 6)
@@ -56,6 +59,29 @@ struct AssetCard: View {
         .font(.subheadline.weight(.medium))
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+    }
+
+    /// A colour wash and a large symbol, so the result of a swipe is unmistakable.
+    private func confirmation(_ outcome: Verdict) -> some View {
+        let isKeep = outcome == .keep
+        let color: Color = isKeep ? .green : .red
+        return ZStack {
+            color.opacity(0.55)
+            VStack(spacing: 10) {
+                Image(systemName: isKeep ? "checkmark" : "trash.fill")
+                    .font(.system(size: 54, weight: .bold))
+                    .frame(width: 116, height: 116)
+                    .background(color, in: .circle)
+                    .overlay { Circle().strokeBorder(.white, lineWidth: 5) }
+                Text(isKeep ? "Keep" : "Delete")
+                    .font(.title2.weight(.bold))
+            }
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
+            .transition(.scale(scale: 0.4).combined(with: .opacity))
+        }
+        .transition(.opacity)
+        .accessibilityHidden(true)
     }
 
     private func stamp(_ text: String, color: Color) -> some View {
