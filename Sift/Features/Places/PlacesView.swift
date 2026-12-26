@@ -56,7 +56,7 @@ struct PlacesView: View {
                            coordinate: CLLocationCoordinate2D(latitude: place.latitude, longitude: place.longitude)) {
                     Button { path.append(place) } label: { PlacePin(place: place) }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("^[\(place.count) item](inflect: true)")
+                        .accessibilityLabel("\(namer.name(for: place)), ^[\(place.count) item](inflect: true)")
                         .accessibilityHint("Shows the photos taken here")
                 }
                 .annotationTitles(.hidden)

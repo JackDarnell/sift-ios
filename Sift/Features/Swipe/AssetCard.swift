@@ -48,6 +48,8 @@ struct AssetCard: View {
                 Image(systemName: "camera.viewfinder")
             }
             Text(asset.creationDate.formatted(date: .abbreviated, time: .shortened))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             Spacer()
             if isTop {
                 Button(action: onInfo) {

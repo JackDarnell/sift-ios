@@ -7,6 +7,7 @@ struct StatsView: View {
     @Environment(DecisionStore.self) private var store
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingReview = false
 
     var body: some View {
@@ -16,7 +17,7 @@ struct StatsView: View {
 
         List {
             Section {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: horizontalSizeClass == .regular ? 4 : 2), spacing: 12) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: dynamicTypeSize.isAccessibilitySize ? 1 : horizontalSizeClass == .regular ? 4 : 2), spacing: 12) {
                     StatTile(title: "Swiped", value: store.swipedCount.formatted(), symbol: "hand.draw", tint: .blue)
                     StatTile(title: "Kept", value: store.keptCount.formatted(), symbol: "checkmark", tint: .green)
                     StatTile(title: "Deleted", value: store.deletedCount.formatted(), symbol: "trash.fill", tint: .red)
@@ -83,7 +84,7 @@ private struct StatTile: View {
             Image(systemName: symbol)
                 .font(.title3)
                 .foregroundStyle(tint)
-                .frame(height: 26)
+                .frame(minHeight: 26)
                 .accessibilityHidden(true)
             Text(value)
                 .font(.title.bold().monospacedDigit())

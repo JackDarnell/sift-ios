@@ -7,6 +7,7 @@ struct SwipeDeckView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let list: SwipeList
 
@@ -69,13 +70,28 @@ struct SwipeDeckView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showingReview = true } label: {
-                    Label("Review Marked Items", systemImage: "trash")
-                        .symbolEffect(.bounce, value: trashBump)
+                    if dynamicTypeSize.isAccessibilitySize && store.markedCount > 0 {
+                        // The system badge grows until it hides the button at these sizes, so the
+                        // count sits beside the symbol instead.
+                        HStack(spacing: 4) {
+                            Image(systemName: "trash").symbolEffect(.bounce, value: trashBump)
+                            Text(store.markedCount.formatted()).fontWeight(.semibold).monospacedDigit()
+                        }
+                        .foregroundStyle(.red)
+                    } else {
+                        Label("Review Marked Items", systemImage: "trash")
+                            .symbolEffect(.bounce, value: trashBump)
+                    }
                 }
-                .badge(store.markedCount)
+                .badge(dynamicTypeSize.isAccessibilitySize ? 0 : store.markedCount)
+                .accessibilityLabel("Review Marked Items")
+                .accessibilityValue("^[\(store.markedCount) item](inflect: true)")
                 .disabled(store.markedCount == 0)
             }
         }
+        // The photo is the content here. Past this size the caption and buttons would squeeze it
+        // out, so the chrome stops growing (the sheets below still scale fully).
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .sheet(item: $details) { DetailsSheet(asset: $0) }
         .sheet(isPresented: $showingReview) { ReviewView() }
         .sensoryFeedback(.impact(weight: .light), trigger: feedback)
@@ -101,8 +117,9 @@ struct SwipeDeckView: View {
             }
         }
         .padding(.top, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Progress")
         .accessibilityValue("\(deck.completed + 1) of \(deck.total)")
-        .accessibilityElement(children: .combine)
     }
 
     private func cards(current: AssetItem, next: AssetItem?) -> some View {
@@ -180,6 +197,8 @@ struct SwipeDeckView: View {
                     .glassEffect(.regular.interactive(), in: .circle)
                 Text(title)
                     .font(.caption)
+                    .lineLimit(1)
+                    .fixedSize()
                     .foregroundStyle(.secondary)
             }
             .frame(minWidth: 64)
@@ -188,6 +207,8 @@ struct SwipeDeckView: View {
         .buttonStyle(.plain)
         .disabled(isCommitting)
         .accessibilityLabel(title == "Delete" ? "Mark for Deletion" : title)
+        // The tick symbol would otherwise make VoiceOver announce the Keep button as "selected".
+        .accessibilityRemoveTraits(.isSelected)
     }
 
     private func finished(_ deck: DeckState) -> some View {
