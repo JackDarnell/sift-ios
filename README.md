@@ -1,8 +1,22 @@
+<p align="center"><img src="docs/icon.png" width="120" alt="Sift app icon"></p>
+
 # Sift
 
 An open source iPhone and iPad app for cleaning up your photo library one swipe at a time.
 
 Swipe right to keep, left to mark for deletion. Nothing is removed until you review your choices and confirm, and nothing ever leaves your device: no account, no ads, no analytics, no network calls apart from Apple's map and place-name services.
+
+## Screenshots
+
+| Library | Swipe | Delete | Review |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/library.png" width="190" alt="Library screen with On This Day and month lists"> | <img src="docs/screenshots/swipe.png" width="190" alt="A photo card with Delete, Undo and Keep buttons"> | <img src="docs/screenshots/delete.png" width="190" alt="A card turning red with a trash symbol as it is marked for deletion"> | <img src="docs/screenshots/review.png" width="190" alt="Review screen listing marked photos before deleting"> |
+
+| Duplicates | Places | Stats |
+| --- | --- | --- |
+| <img src="docs/screenshots/duplicates.png" width="190" alt="Piles of near-identical photos"> | <img src="docs/screenshots/places.png" width="190" alt="World map with a photo pin"> | <img src="docs/screenshots/stats.png" width="190" alt="Stats tiles and a chart of deletions"> |
+
+The photos shown are generated test images (see [Test data for the Simulator](#test-data-for-the-simulator)).
 
 ## Features
 
@@ -16,6 +30,10 @@ Swipe right to keep, left to mark for deletion. Nothing is removed until you rev
 - Photos and videos, with inline video playback.
 
 Not included, on purpose: editing tools, streaks, subscriptions.
+
+## Status
+
+Sift is usable today but young. It has been run on an iPhone 17 Pro and in the Simulator on iPhone, iPad and iPhone Duo, mostly against a small generated library. It has not yet been tested against very large libraries, iCloud Photos with Optimise Storage, or limited photo access, and it is not on the App Store. Deletions always go through the system confirmation and land in Recently Deleted, so nothing is lost immediately if something goes wrong.
 
 ## Requirements
 
@@ -67,11 +85,16 @@ The sorting logic (month grouping, On This Day, the deck state machine, duplicat
 | `Sift/Logic` | Pure, unit-tested sorting and clustering |
 | `Sift/Services` | PhotoKit, SwiftData, Vision and MapKit wrappers |
 | `Sift/Features` | One folder of SwiftUI views per screen |
-| `Scripts` | Simulator test data generator |
+| `Scripts` | Simulator test data generator and app icon renderer |
+| `docs` | README images |
 
 ## Design
 
 Sift uses standard SwiftUI components and system styling throughout: lists, tab bar, sheets, SF Symbols, system colours, Dynamic Type, and VoiceOver actions for every swipe.
+
+## Contributing
+
+Issues and pull requests are welcome. Please keep new logic in `Sift/Logic` where it can be unit tested, run the tests before opening a pull request, and stick to system components and styling.
 
 ## Licence
 
