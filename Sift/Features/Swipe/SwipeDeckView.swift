@@ -22,6 +22,7 @@ struct SwipeDeckView: View {
     @State private var exitScale: CGFloat = 1
     @State private var exitOpacity: Double = 1
     @State private var cardSize: CGSize = .zero
+    @State private var trailingInset: CGFloat = 0
     @State private var keepBump = 0
     @State private var trashBump = 0
     @AppStorage("swipesMade") private var swipesMade = 0
@@ -63,6 +64,7 @@ struct SwipeDeckView: View {
         .padding(.horizontal)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.trailing } action: { trailingInset = $0 }
         .background(Color(.systemGroupedBackground))
         .navigationTitle(list.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -149,9 +151,13 @@ struct SwipeDeckView: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
     }
 
-    /// Where the trash button in the toolbar sits, relative to the middle of the card.
+    /// Roughly where the trash button in the toolbar sits, relative to the middle of the card.
     private var trashOffset: CGSize {
-        CGSize(width: cardSize.width / 2 - 24, height: -(cardSize.height / 2 + 64))
+        if trailingInset > 60 {
+            // iPhone Duo: the system moves the toolbar into a strip down the trailing edge.
+            return CGSize(width: cardSize.width / 2 + trailingInset / 2 + 16, height: -cardSize.height / 2 + 150)
+        }
+        return CGSize(width: cardSize.width / 2 - 24, height: -(cardSize.height / 2 + 64))
     }
 
     /// Portrait and iPad: a row of buttons under the card.
