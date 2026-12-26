@@ -168,16 +168,60 @@ final class PhotoLibrary: NSObject, PHPhotoLibraryChangeObserver {
     // MARK: Sizes and deletion
 
     /// On-disk size of each asset, including every resource (Live Photo video, edits, and so on).
+    ///
+    /// Photos has no public "size" property, so each resource is read through `PHAssetResourceManager`
+    /// and its bytes are counted. Only data already on the device is read: an original that lives in
+    /// iCloud counts as zero, which matches the space deleting it would actually free here.
     @concurrent
     nonisolated static func fileSizes(_ ids: [String]) async -> [String: Int64] {
-        var sizes: [String: Int64] = [:]
-        PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil).enumerateObjects { asset, _, _ in
-            let total = PHAssetResource.assetResources(for: asset).reduce(Int64(0)) { sum, resource in
-                sum + ((resource.value(forKey: "fileSize") as? NSNumber)?.int64Value ?? 0)
-            }
-            sizes[asset.localIdentifier] = total
+        var sizes = await SizeCache.shared.values(for: ids)
+        let missing = ids.filter { sizes[$0] == nil }
+        guard !missing.isEmpty else { return sizes }
+
+        var resources: [(id: String, resources: [PHAssetResource])] = []
+        PHAsset.fetchAssets(withLocalIdentifiers: missing, options: nil).enumerateObjects { asset, _, _ in
+            resources.append((asset.localIdentifier, PHAssetResource.assetResources(for: asset)))
+        }
+        for entry in resources {
+            if Task.isCancelled { break }
+            var total: Int64 = 0
+            for resource in entry.resources { total += await byteCount(of: resource) }
+            sizes[entry.id] = total
+            await SizeCache.shared.store(total, for: entry.id)
         }
         return sizes
+    }
+
+    nonisolated private static func byteCount(of resource: PHAssetResource) async -> Int64 {
+        let options = PHAssetResourceRequestOptions()
+        options.isNetworkAccessAllowed = false
+        let counter = ByteCounter()
+        return await withCheckedContinuation { continuation in
+            PHAssetResourceManager.default().requestData(for: resource, options: options) { chunk in
+                counter.total += Int64(chunk.count)
+            } completionHandler: { _ in
+                continuation.resume(returning: counter.total)
+            }
+        }
+    }
+
+    /// Photos delivers a resource's chunks one at a time, so a plain counter is safe here.
+    private final class ByteCounter: @unchecked Sendable {
+        var total: Int64 = 0
+    }
+
+    /// Sizes are costly to measure, so each asset is only measured once per launch.
+    private actor SizeCache {
+        static let shared = SizeCache()
+        private var sizes: [String: Int64] = [:]
+
+        func values(for ids: [String]) -> [String: Int64] {
+            var found: [String: Int64] = [:]
+            for id in ids { if let size = sizes[id] { found[id] = size } }
+            return found
+        }
+
+        func store(_ size: Int64, for id: String) { sizes[id] = size }
     }
 
     /// Asks the system to delete the assets. iOS shows its own confirmation and moves them to Recently Deleted.
